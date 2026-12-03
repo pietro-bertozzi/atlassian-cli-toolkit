@@ -24,6 +24,7 @@ repository and run `uv sync` (plain `pip install .` works too).
 atl auth login           # prompts for site, email and (hidden) API token
 atl auth status          # shows the profile; never the token
 atl auth status --check  # checks that site, email and token work
+# read-only token? add --read-only to `auth login`: status then says can_write: false
 atl jira mine                # your open issues
 atl jira issue get DEMO-123   # one issue, description as Markdown
 ```

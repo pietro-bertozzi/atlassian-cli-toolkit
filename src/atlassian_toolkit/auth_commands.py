@@ -60,6 +60,13 @@ def login(
     token_stdin: Annotated[
         bool, typer.Option("--token-stdin", help="Read the API token from stdin.")
     ] = False,
+    read_only: Annotated[
+        bool,
+        typer.Option(
+            "--read-only",
+            help="Declare that this token only has read scopes (shown as can_write: false).",
+        ),
+    ] = False,
     token_file: Annotated[
         Path | None,
         typer.Option(
@@ -91,6 +98,7 @@ def login(
         site=normalize_site(site),
         email=email.strip(),
         mode=mode,
+        access="read" if read_only else None,
         cloud_id=cloud_id,
     )
     if token_file is not None:
@@ -152,7 +160,7 @@ def status(
     """Show the selected profile and where its token comes from (never the token)."""
     options: GlobalOptions = ctx.obj
     name, profile = selected_profile(options.profile)
-    record = {
+    record: dict[str, object] = {
         "profile": name,
         "site": profile.site,
         "email": profile.email,
@@ -161,6 +169,8 @@ def status(
         "token_source": jira_token_source(name),
         "config_path": str(default_config_path()),
     }
+    can_write, source = profile.write_access()
+    record.update(can_write=can_write, can_write_source=source)
     if check:
         # Live check: GET /rest/api/3/myself. Errors keep their exit codes (4 auth, 6 network).
         with open_client(name, profile) as client:

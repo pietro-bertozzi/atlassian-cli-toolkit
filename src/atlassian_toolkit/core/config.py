@@ -11,6 +11,7 @@ File layout (TOML), keyed per product so other products can be added later::
     site = "example.atlassian.net"
     email = "alice@example.com"
     mode = "classic"          # or "scoped"
+    access = "read"           # optional: what the token may do ("read" or "write")
     cloud_id = "..."          # required when mode = "scoped"
 
     [profiles.work.jira.fields]   # optional: names for field ids, used by --field
@@ -47,6 +48,7 @@ class AuthMode(StrEnum):
 
 
 MODES = tuple(mode.value for mode in AuthMode)
+ACCESS_LEVELS = ("read", "write")
 
 FIELD_ID_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _ALIAS_PATTERN = re.compile(r"[a-z][a-z0-9_-]*")
@@ -88,6 +90,7 @@ class JiraProfile:
     mode: str = AuthMode.CLASSIC
     cloud_id: str | None = None
     fields: dict[str, str] = field(default_factory=dict)  # name -> field id
+    access: str | None = None  # declared by the user: the token's scopes cannot be queried
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -96,7 +99,21 @@ class JiraProfile:
             raise ConfigError("A Jira profile needs both 'site' and 'email'.")
         if self.mode == AuthMode.SCOPED and not self.cloud_id:
             raise ConfigError("Auth mode 'scoped' requires 'cloud_id' in the profile.")
+        if self.access is not None and self.access not in ACCESS_LEVELS:
+            raise ConfigError(f"Invalid access {self.access!r}; expected one of {ACCESS_LEVELS}.")
         _check_field_names(self.fields)
+
+    def write_access(self) -> tuple[bool | None, str]:
+        """``(can the token write, where that answer comes from)``, without calling Jira.
+
+        A declared ``access`` wins. A classic (unscoped) token is not restricted by scopes.
+        For an undeclared scoped token the answer is unknown (None).
+        """
+        if self.access is not None:
+            return self.access == "write", "profile"
+        if self.mode == AuthMode.CLASSIC:
+            return True, "token_mode"
+        return None, "unknown"
 
 
 def _check_field_names(fields: object) -> None:
@@ -166,6 +183,7 @@ def _parse(raw: dict[str, Any], path: Path) -> Config:
                 mode=jira.get("mode", "classic"),
                 cloud_id=jira.get("cloud_id"),
                 fields=jira.get("fields", {}),
+                access=jira.get("access"),
             )
         except ConfigError as exc:
             raise ConfigError(f"Profile {name!r} in {path}: {exc}") from exc
@@ -184,6 +202,8 @@ def save_config(config: Config, path: Path | None = None) -> Path:
         entry: dict[str, Any] = {"site": profile.site, "email": profile.email, "mode": profile.mode}
         if profile.cloud_id:
             entry["cloud_id"] = profile.cloud_id
+        if profile.access:
+            entry["access"] = profile.access
         if profile.fields:
             entry["fields"] = profile.fields
         profiles[name] = {"jira": entry}

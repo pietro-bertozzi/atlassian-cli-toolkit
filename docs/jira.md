@@ -147,13 +147,28 @@ shows a token only once: if you no longer have it, revoke it and create a new on
 
 Shows the selected profile and where its token comes from (`keyring`, `environment` or `null`).
 Never shows the token. Keys: `profile`, `site`, `email`, `mode`, `cloud_id`, `token_source`,
-`config_path`. It works offline: it does not contact Jira.
+`config_path`, `can_write`, `can_write_source`. It works offline: it does not contact Jira.
 
 `--check` also asks Jira who the token belongs to — the quickest way to test that site, email
 and token work. It adds `check` (`"ok"`), `account_id` and `display_name`; a bad or expired
 token gives exit 4, a network problem exit 6.
 
-- **Endpoint**: `GET /rest/api/3/myself`
+**Can this token write?** `can_write` is answered from the profile, without any write (and
+without a request: plain `auth status` has it too). The toolkit found no API that reports a
+token's scopes, so for scoped tokens you declare it: `auth login --read-only`, or
+`access = "read"` / `"write"` under `[profiles.<name>.jira]`.
+
+| Profile | `can_write` | `can_write_source` |
+| ------- | ----------- | ------------------ |
+| `access` declared | `false` (read) / `true` (write) | `profile` |
+| classic, not declared | `true` | `token_mode` |
+| scoped, not declared | `null` | `unknown` |
+
+It is a hint, not a guarantee: `true` still depends on your Jira project permissions, and a
+declaration is not checked against the token (also when `ATL_JIRA_API_TOKEN` overrides it).
+Each `auth login` resets `access` unless `--read-only` is given.
+
+- **Endpoint** (`--check`): `GET /rest/api/3/myself`
   (<https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/>).
 - **Scope** (scoped tokens): `read:jira-user`.
 

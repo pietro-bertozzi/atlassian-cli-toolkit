@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `can_write` and `can_write_source` in `auth status`, and `auth login --read-only` to declare
+  a read-only token.
 - `--columns` on `search`, `mine` and `backlog`.
 - `atl jira board list`, `board show`, `sprint list` and `backlog` (read-only; scoped tokens
   need Jira Software scopes, `read:jira-work` is not enough).

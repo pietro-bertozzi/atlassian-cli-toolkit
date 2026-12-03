@@ -225,3 +225,41 @@ def test_login_rejects_empty_or_malformed_token(
     assert result.exit_code == 3
     assert memory_keyring.store == {}
     assert not default_config_path().exists()
+
+
+@pytest.mark.parametrize(
+    ("options", "extra_config", "expected"),
+    [
+        ([], "", (True, "token_mode")),
+        (["--read-only"], "", (False, "profile")),
+        (["--mode", "scoped", "--cloud-id", CLOUD_ID], "", (None, "unknown")),
+        (["--mode", "scoped", "--cloud-id", CLOUD_ID, "--read-only"], "", (False, "profile")),
+        (["--mode", "scoped", "--cloud-id", CLOUD_ID], 'access = "write"\n', (True, "profile")),
+    ],
+)
+def test_status_reports_write_access_without_any_request(
+    memory_keyring: MemoryKeyring,
+    options: list[str],
+    extra_config: str,
+    expected: tuple[bool | None, str],
+) -> None:
+    login = runner.invoke(app, [*LOGIN, *options, "--token-stdin"], input=TOKEN)
+    assert login.exit_code == 0, login.output
+    path = default_config_path()
+    path.write_text(path.read_text() + extra_config)
+    result = runner.invoke(app, ["-f", "json", "auth", "status"])  # offline: network is blocked
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert (data["can_write"], data["can_write_source"]) == expected
+
+
+def test_status_check_includes_can_write_and_only_reads(
+    memory_keyring: MemoryKeyring,
+    mock_jira,  # type: ignore[no-untyped-def]
+) -> None:
+    runner.invoke(app, [*LOGIN, "--read-only", "--token-stdin"], input=TOKEN)
+    seen = mock_jira(httpx.Response(200, json={"accountId": "a1", "displayName": "Alice"}))
+    result = runner.invoke(app, ["-f", "json", "auth", "status", "--check"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["can_write"] is False
+    assert [r.method for r in seen] == ["GET"]

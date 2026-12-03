@@ -272,7 +272,7 @@ def extract_sprints(
         parsed = [Sprint.from_field(item) for item in _mappings(raw)]
         sprints = [sprint for sprint in parsed if sprint is not None]
         is_sprint_value = isinstance(raw, list) and bool(raw) and len(sprints) == len(raw)
-        if is_sprint_value or label == "sprint":
+        if is_sprint_value or (label == "sprint" and field_id != label):
             found = [*(found or []), *sprints]
     return found
 

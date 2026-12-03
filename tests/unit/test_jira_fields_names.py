@@ -121,3 +121,13 @@ def test_empty_sprint_field(
     result = runner.invoke(app, ["-f", "json", "jira", "mine", "--field", requested])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)[0]["sprints"] == expected
+
+
+def test_unconfigured_sprint_name_does_not_claim_there_are_no_sprints(
+    logged_in: MemoryKeyring,
+    mock_jira,  # type: ignore[no-untyped-def]
+) -> None:
+    mock_jira(httpx.Response(200, json={"issues": [{"key": "DEMO-1", "fields": {}}]}))
+    result = runner.invoke(app, ["-f", "json", "jira", "mine", "--field", "sprint"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)[0]["sprints"] is None

@@ -141,7 +141,7 @@ def test_search_follows_next_page_token(logged_in: MemoryKeyring, paged_jira) ->
     assert list(data[0]) == [
         "key", "summary", "status", "status_category", "status_category_key", "issue_type",
         "priority", "assignee",
-        "updated", "url", "sprints", "extra_fields",
+        "updated", "parent_key", "url", "sprints", "extra_fields",
     ]  # fmt: skip
     assert data[0]["url"] == "https://example.atlassian.net/browse/DEMO-1"
     assert data[0]["status_category_key"] == "new"

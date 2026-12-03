@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 from urllib.parse import quote
 
 from atlassian_toolkit.core.client import JiraClient
-from atlassian_toolkit.core.errors import ApiError, NotFoundError
+from atlassian_toolkit.core.errors import ApiError, AuthError, NotFoundError
 
 
 def get_myself(client: JiraClient) -> dict[str, Any]:
@@ -56,15 +57,18 @@ def search_issues(
     search restriction). Returns at most ``limit`` issues and whether more were available.
     """
     path = "/rest/api/3/search/jql"
+    return _token_pages(client, path, {"jql": jql, "fields": ",".join(fields)}, limit)
+
+
+def _token_pages(
+    client: JiraClient, path: str, base: dict[str, Any], limit: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """Issues from a ``nextPageToken`` endpoint: at most ``limit``, and whether more exist."""
     issues: list[dict[str, Any]] = []
     token: str | None = None
     seen_tokens: set[str] = set()
     while len(issues) < limit:
-        params: dict[str, Any] = {
-            "jql": jql,
-            "fields": ",".join(fields),
-            "maxResults": min(SEARCH_PAGE_SIZE, limit - len(issues)),
-        }
+        params = {**base, "maxResults": min(SEARCH_PAGE_SIZE, limit - len(issues))}
         if token:
             params["nextPageToken"] = token
         page = _expect_object(client.get(path, params=params), path)
@@ -162,6 +166,96 @@ def get_fields(client: JiraClient) -> list[dict[str, Any]]:
     Required scope (scoped tokens): ``read:jira-work``. No permission is required.
     """
     path = "/rest/api/3/field"
+    data = client.get(path)
+    if not isinstance(data, list):
+        raise ApiError(f"Unexpected response from {path} (expected a JSON list).")
+    return [item for item in data if isinstance(item, dict)]
+
+
+# --- Jira Software (boards, sprints, backlog) -------------------------------------------------
+# These need granular ``*:jira-software`` / ``*:jira`` scopes: ``read:jira-work`` is not enough.
+# Docs: https://developer.atlassian.com/cloud/jira/software/rest/
+
+BOARD_LIST_SCOPES = "read:board-scope:jira-software, read:project:jira"
+BOARD_CONFIG_SCOPES = "read:board-scope.admin:jira-software, read:project:jira"
+SPRINT_SCOPES = "read:sprint:jira-software"
+BACKLOG_SCOPES = "read:board-scope:jira-software, read:issue-details:jira"
+
+
+@contextmanager
+def _needs_scopes(scopes: str) -> Iterator[None]:
+    """Add the required scopes to an authentication error (a missing scope is a 401/403)."""
+    try:
+        yield
+    except AuthError as exc:
+        raise AuthError(
+            f"{exc} A scoped token needs these read scopes for this command: {scopes} "
+            "(read:jira-work does not cover them)."
+        ) from exc
+
+
+def _offset_pages(
+    client: JiraClient, path: str, base: dict[str, Any], limit: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """``values`` from a ``startAt``/``isLast`` endpoint, at most ``limit``."""
+    values: list[dict[str, Any]] = []
+    start = 0
+    while len(values) < limit:
+        params = {**base, "startAt": start, "maxResults": min(50, limit - len(values))}
+        page = _expect_object(client.get(path, params=params), path)
+        batch = page.get("values")
+        if not isinstance(batch, list):
+            raise ApiError(f"Unexpected response from {path} (no 'values' list).")
+        values.extend(item for item in batch if isinstance(item, dict))
+        start += len(batch)
+        if not batch or page.get("isLast") is True:
+            return values[:limit], False
+    return values[:limit], True
+
+
+def list_boards(client: JiraClient, limit: int) -> tuple[list[dict[str, Any]], bool]:
+    """``GET /rest/agile/1.0/board`` — boards the user can view."""
+    with _needs_scopes(BOARD_LIST_SCOPES):
+        return _offset_pages(client, "/rest/agile/1.0/board", {}, limit)
+
+
+def get_board_configuration(client: JiraClient, board_id: int) -> dict[str, Any]:
+    """``GET /rest/agile/1.0/board/{boardId}/configuration`` — filter, columns, sub-query."""
+    path = f"/rest/agile/1.0/board/{board_id}/configuration"
+    with _needs_scopes(BOARD_CONFIG_SCOPES):
+        return _expect_object(client.get(path), path)
+
+
+def list_sprints(
+    client: JiraClient, board_id: int, state: str | None, limit: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """``GET /rest/agile/1.0/board/{boardId}/sprint`` — sprints, optionally by ``state``."""
+    path = f"/rest/agile/1.0/board/{board_id}/sprint"
+    with _needs_scopes(SPRINT_SCOPES):
+        return _offset_pages(client, path, {"state": state} if state else {}, limit)
+
+
+def get_backlog(
+    client: JiraClient, board_id: int, fields: Sequence[str], limit: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """``GET /rest/software/1.0/board/{boardId}/backlog`` — backlog issues, in rank order.
+
+    Replaces the deprecated ``/rest/agile/1.0/board/{boardId}/backlog``.
+    """
+    path = f"/rest/software/1.0/board/{board_id}/backlog"
+    with _needs_scopes(BACKLOG_SCOPES):
+        return _token_pages(client, path, {"fields": ",".join(fields)}, limit)
+
+
+def get_filter(client: JiraClient, filter_id: str) -> dict[str, Any]:
+    """``GET /rest/api/3/filter/{id}`` — a saved filter and its JQL (``read:jira-work``)."""
+    path = f"/rest/api/3/filter/{quote(filter_id, safe='')}"
+    return _expect_object(client.get(path), path)
+
+
+def get_statuses(client: JiraClient) -> list[dict[str, Any]]:
+    """``GET /rest/api/3/status`` — all statuses, to name ids (``read:jira-work``)."""
+    path = "/rest/api/3/status"
     data = client.get(path)
     if not isinstance(data, list):
         raise ApiError(f"Unexpected response from {path} (expected a JSON list).")

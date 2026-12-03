@@ -2,13 +2,12 @@
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 import typer
 
-from atlassian_toolkit.core.client import JiraClient
-from atlassian_toolkit.core.config import FIELD_ID_PATTERN, JiraProfile, default_config_path
+from atlassian_toolkit.core.config import default_config_path
 from atlassian_toolkit.core.context import GlobalOptions
 from atlassian_toolkit.core.output import (
     OutputFormat,
@@ -17,73 +16,25 @@ from atlassian_toolkit.core.output import (
     render_markdown,
     resolve_format,
 )
-from atlassian_toolkit.jira import service, write_commands
+from atlassian_toolkit.jira import board_commands, service, write_commands
 from atlassian_toolkit.jira.connect import open_client, selected_profile
+from atlassian_toolkit.jira.listing import (
+    FieldOption,
+    LimitOption,
+    client_for,
+    emit_issues,
+    field_names,
+    flatten_extra,
+    resolve_fields,
+)
 from atlassian_toolkit.jira.models import Issue
 
 app = typer.Typer(help="Jira Cloud commands.", no_args_is_help=True)
 issue_app = typer.Typer(help="Jira issues.", no_args_is_help=True)
 app.add_typer(issue_app, name="issue")
-
-
-def _open_client(options: GlobalOptions) -> tuple[JiraClient, JiraProfile]:
-    """Build a client for the selected profile (profile -> token -> client)."""
-    name, profile = selected_profile(options.profile)
-    return open_client(name, profile), profile
-
-
-SEARCH_COLUMNS = ("key", "status", "priority", "issue_type", "summary")
-LimitOption = Annotated[
-    int, typer.Option("--limit", "-n", min=1, max=1000, help="Maximum number of issues.")
-]
-FieldOption = Annotated[
-    list[str] | None,
-    typer.Option(
-        "--field",
-        help="Extra field to include: an id such as customfield_10016, or a name configured in "
-        "the profile ('atl jira fields --suggest'). Repeat or comma-separate for several.",
-    ),
-]
-SUGGESTED_NAMES = ("points", "sprint")
-
-
-def _field_ids(values: Sequence[str] | None) -> tuple[str, ...]:
-    """Split, validate and de-duplicate ``--field`` values (order kept)."""
-    ids: list[str] = []
-    for value in values or ():
-        for part in value.split(","):
-            field_id = part.strip()
-            if not FIELD_ID_PATTERN.fullmatch(field_id):
-                raise typer.BadParameter(
-                    f"{field_id!r} is not a field id (e.g. customfield_10016). "
-                    "Find ids with 'atl jira fields'.",
-                    param_hint="--field",
-                )
-            if field_id not in ids:
-                ids.append(field_id)
-    return tuple(ids)
-
-
-def _resolve_fields(names: Sequence[str], profile: JiraProfile) -> dict[str, str]:
-    """``{label: field id}``: a configured name is translated, anything else is an id."""
-    for name in names:
-        if name in SUGGESTED_NAMES and name not in profile.fields:
-            echo_err(
-                f"Warning: no field named {name!r} is configured for this profile, so it will "
-                "be empty. Run 'atl jira fields --suggest'."
-            )
-    return {name: profile.fields.get(name, name) for name in names}
-
-
-def _flatten_extra(record: Mapping[str, Any]) -> dict[str, Any]:
-    """For table/Markdown: show each requested field as its own key (JSON keeps them nested)."""
-    flat = dict(record)
-    sprints = flat.pop("sprints")
-    if sprints is not None:
-        flat["sprints"] = ", ".join(f"{s['name']} ({s['state']})" for s in sprints)
-    for field_id, value in flat.pop("extra_fields").items():
-        flat.setdefault(field_id, value)
-    return flat
+app.add_typer(board_commands.board_app, name="board")
+app.add_typer(board_commands.sprint_app, name="sprint")
+app.command("backlog")(board_commands.backlog)
 
 
 @app.command()
@@ -94,27 +45,21 @@ def search(
     field: FieldOption = None,
 ) -> None:
     """Search issues with JQL (Jira Query Language)."""
-    _run_search(ctx.obj, jql, limit, _field_ids(field))
+    _run_search(ctx.obj, jql, limit, field_names(field))
 
 
 @app.command()
 def mine(ctx: typer.Context, limit: LimitOption = 50, field: FieldOption = None) -> None:
     """List your open issues (assigned to you, not done), most recently updated first."""
-    _run_search(ctx.obj, service.MY_OPEN_ISSUES_JQL, limit, _field_ids(field))
+    _run_search(ctx.obj, service.MY_OPEN_ISSUES_JQL, limit, field_names(field))
 
 
 def _run_search(options: GlobalOptions, jql: str, limit: int, extra: tuple[str, ...]) -> None:
-    client, profile = _open_client(options)
+    client, profile = client_for(options)
     with client:
-        fields = _resolve_fields(extra, profile)
+        fields = resolve_fields(extra, profile)
         issues, more = service.search_issues(client, jql, profile.site, limit, fields)
-    fmt = resolve_format(options.format)
-    records = [issue.to_record() for issue in issues]
-    if fmt is OutputFormat.JSON:
-        emit(records, fmt)
-    else:
-        columns = (*SEARCH_COLUMNS, *(f for f in extra if f not in SEARCH_COLUMNS))
-        emit([_flatten_extra(r) for r in records], fmt, columns=columns)
+    emit_issues(options, issues, extra)
     if more:
         echo_err(f"Showing the first {limit} issues; more match. Use --limit to see more.")
 
@@ -147,12 +92,12 @@ def issue_get(
     """Show one issue: fields, subtasks, links, possible status changes, description
     (Markdown) and, with --comments, its comments."""
     options: GlobalOptions = ctx.obj
-    extra = _field_ids(field)
-    client, profile = _open_client(options)
+    extra = field_names(field)
+    client, profile = client_for(options)
     more = False
     comment_records: list[dict[str, Any]] | None = None
     with client:
-        issue = service.get_issue(client, key, profile.site, _resolve_fields(extra, profile))
+        issue = service.get_issue(client, key, profile.site, resolve_fields(extra, profile))
         if comments:
             found, more = service.get_comments(client, issue.key or key, limit, newest_first)
             comment_records = [c.to_record() for c in found]
@@ -189,7 +134,7 @@ def _transition_line(transition: Mapping[str, Any]) -> str:
 
 def _table_record(record: dict[str, Any]) -> dict[str, Any]:
     """Make subtasks/links readable in a table: one ``KEY [status] summary`` line each."""
-    display = _flatten_extra(record)
+    display = flatten_extra(record)
     display["subtasks"] = "\n".join(_ref_line(s) for s in record["subtasks"])
     display["links"] = "\n".join(f"{x['relation']} {_ref_line(x)}" for x in record["links"])
     display["transitions"] = "\n".join(_transition_line(t) for t in record["transitions"])
@@ -201,7 +146,7 @@ def _issue_markdown(issue: Issue, comments: list[dict[str, Any]] | None = None) 
 
     Sections: title, metadata list, description, subtasks, links and (when given) comments.
     """
-    record = _flatten_extra(issue.to_record())
+    record = flatten_extra(issue.to_record())
     description = record.pop("description")
     subtasks = record.pop("subtasks")
     links = record.pop("links")
@@ -257,7 +202,7 @@ def projects(
 ) -> None:
     """List the projects you can view (key, name, type, company/team-managed)."""
     options: GlobalOptions = ctx.obj
-    client, profile = _open_client(options)
+    client, profile = client_for(options)
     with client:
         found, more = service.list_projects(client, profile.site, query, limit)
     emit([p.to_record() for p in found], resolve_format(options.format), columns=PROJECT_COLUMNS)
@@ -292,7 +237,7 @@ def fields(
             )
         _suggest_fields(options)
         return
-    client, _ = _open_client(options)
+    client, _ = client_for(options)
     with client:
         found = service.find_fields(client, search, custom)
     emit([f.to_record() for f in found], resolve_format(options.format), columns=FIELD_COLUMNS)

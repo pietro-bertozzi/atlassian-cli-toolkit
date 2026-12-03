@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Iterable, Mapping, Sequence
 
 from atlassian_toolkit.core.client import JiraClient
-from atlassian_toolkit.core.errors import UsageError
+from atlassian_toolkit.core.errors import NotFoundError, UsageError
 from atlassian_toolkit.jira import api
 from atlassian_toolkit.jira.adf_write import markdown_to_adf
 from atlassian_toolkit.jira.models import (
+    Board,
+    BoardConfiguration,
+    BoardSprint,
     Comment,
     CurrentUser,
     Field,
@@ -41,7 +45,7 @@ ISSUE_FIELDS = (
 )
 
 # Fields requested per issue in search results (no description: keeps pages small).
-SEARCH_FIELDS = ("summary", "status", "issuetype", "priority", "assignee", "updated")
+SEARCH_FIELDS = ("summary", "status", "issuetype", "priority", "assignee", "updated", "parent")
 
 # "My open work": assigned to the token's user, not in a Done-category status, newest first.
 MY_OPEN_ISSUES_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
@@ -111,6 +115,50 @@ def find_fields(client: JiraClient, search: str | None, custom_only: bool) -> li
     if search:
         fields = [f for f in fields if f.matches(search)]
     return sorted(fields, key=lambda f: (f.name.casefold(), f.id))
+
+
+def list_boards(client: JiraClient, limit: int) -> tuple[list[Board], bool]:
+    """Return up to ``limit`` viewable boards and whether more exist."""
+    raw, more = api.list_boards(client, limit)
+    return [Board.from_api(item) for item in raw], more
+
+
+def get_board_configuration(client: JiraClient, board_id: int) -> BoardConfiguration:
+    """Return a board's configuration with the filter JQL and status names resolved.
+
+    A filter the user may not see (404) leaves ``filter_name``/``filter_jql`` None.
+    """
+    config = api.get_board_configuration(client, board_id)
+    filter_ref = config.get("filter")
+    filter_id = filter_ref.get("id") if isinstance(filter_ref, dict) else None
+    saved_filter: dict[str, object] = {}
+    if isinstance(filter_id, str):
+        with contextlib.suppress(NotFoundError):
+            saved_filter = api.get_filter(client, filter_id)
+    names = {str(s.get("id")): str(s.get("name")) for s in api.get_statuses(client)}
+    return BoardConfiguration.from_api(config, saved_filter, names)
+
+
+def list_sprints(
+    client: JiraClient, board_id: int, state: str | None, limit: int
+) -> tuple[list[BoardSprint], bool]:
+    """Return up to ``limit`` sprints of a board and whether more exist."""
+    raw, more = api.list_sprints(client, board_id, state, limit)
+    return [BoardSprint.from_api(item) for item in raw], more
+
+
+def get_backlog(
+    client: JiraClient,
+    board_id: int,
+    site: str,
+    limit: int,
+    extra_fields: Mapping[str, str] | None = None,
+) -> tuple[list[IssueSummary], bool]:
+    """Return up to ``limit`` backlog issues of a board and whether more exist."""
+    extra_fields = extra_fields or {}
+    fields = _with_extra(SEARCH_FIELDS, extra_fields.values())
+    raw, more = api.get_backlog(client, board_id, fields, limit)
+    return [IssueSummary.from_api(item, site, extra_fields) for item in raw], more
 
 
 SPRINT_FIELD_TYPE = "com.pyxis.greenhopper.jira:gh-sprint"

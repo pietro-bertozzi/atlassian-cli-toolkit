@@ -134,6 +134,129 @@ class Sprint:
 _SPRINT_STATES = ("future", "active", "closed")
 
 
+@dataclass(frozen=True)
+class BoardSprint:
+    """One sprint of a board (``GET /rest/agile/1.0/board/{boardId}/sprint``)."""
+
+    id: int
+    name: str
+    state: str
+    start: str | None
+    end: str | None
+    goal: str | None
+
+    @classmethod
+    def from_api(cls, data: Mapping[str, Any]) -> BoardSprint:
+        """Build from a sprint object."""
+        return cls(
+            id=_int(data.get("id")),
+            name=_str(data.get("name")) or "",
+            state=_str(data.get("state")) or "",
+            start=_str(data.get("startDate")),
+            end=_str(data.get("endDate")),
+            goal=_str(data.get("goal")),
+        )
+
+    def to_record(self) -> dict[str, Any]:
+        """Return the record rendered by the output layer."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Board:
+    """A board the user can view. ``project_key`` is None for boards located on a user."""
+
+    id: int
+    name: str
+    type: str | None
+    project_key: str | None
+
+    @classmethod
+    def from_api(cls, data: Mapping[str, Any]) -> Board:
+        """Build from one item of ``GET /rest/agile/1.0/board``."""
+        return cls(
+            id=_int(data.get("id")),
+            name=_str(data.get("name")) or "",
+            type=_str(data.get("type")),
+            project_key=_nested(data, "location", "projectKey"),
+        )
+
+    def to_record(self) -> dict[str, Any]:
+        """Return the record rendered by the output layer."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class StatusRef:
+    """A status mapped to a board column; ``name`` is None if it could not be resolved."""
+
+    id: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class BoardColumn:
+    """One board column, with its optional min/max issue constraints."""
+
+    name: str
+    statuses: list[StatusRef]
+    min: int | None
+    max: int | None
+
+
+@dataclass(frozen=True)
+class BoardConfiguration:
+    """How a board selects and lays out issues.
+
+    ``filter_jql`` selects the board's issues; ``sub_query`` (Kanban only) narrows it.
+    """
+
+    id: int
+    name: str
+    type: str | None
+    filter_id: str | None
+    filter_name: str | None
+    filter_jql: str | None
+    sub_query: str | None
+    columns: list[BoardColumn]
+
+    @classmethod
+    def from_api(
+        cls,
+        data: Mapping[str, Any],
+        saved_filter: Mapping[str, Any],
+        status_names: Mapping[str, str],
+    ) -> BoardConfiguration:
+        """Build from the board configuration, its filter and ``{status id: name}``."""
+        columns = [
+            BoardColumn(
+                name=_str(column.get("name")) or "",
+                statuses=[
+                    StatusRef(status_id, status_names.get(status_id))
+                    for item in _mappings(column.get("statuses"))
+                    if (status_id := _str(item.get("id")))
+                ],
+                min=column.get("min") if isinstance(column.get("min"), int) else None,
+                max=column.get("max") if isinstance(column.get("max"), int) else None,
+            )
+            for column in _mappings(_mapping(data.get("columnConfig")).get("columns"))
+        ]
+        return cls(
+            id=_int(data.get("id")),
+            name=_str(data.get("name")) or "",
+            type=_str(data.get("type")),
+            filter_id=_nested(data, "filter", "id"),
+            filter_name=_str(saved_filter.get("name")),
+            filter_jql=_str(saved_filter.get("jql")),
+            sub_query=_nested(data, "subQuery", "query"),
+            columns=columns,
+        )
+
+    def to_record(self) -> dict[str, Any]:
+        """Return the record rendered by the output layer."""
+        return asdict(self)
+
+
 def extract_sprints(
     fields: Mapping[str, Any], requested: Sequence[str] | Mapping[str, str]
 ) -> list[Sprint] | None:
@@ -252,6 +375,7 @@ class IssueSummary:
     priority: str | None
     assignee: str | None
     updated: str | None
+    parent_key: str | None
     url: str
     sprints: list[Sprint] | None
     extra_fields: dict[str, Any]
@@ -276,6 +400,7 @@ class IssueSummary:
             priority=_nested(fields, "priority", "name"),
             assignee=_nested(fields, "assignee", "displayName"),
             updated=_str(fields.get("updated")),
+            parent_key=_nested(fields, "parent", "key"),
             url=f"https://{site}/browse/{quote(key, safe='')}",
             sprints=extract_sprints(fields, extra_field_ids),
             extra_fields=extract_fields(fields, extra_field_ids),
@@ -503,6 +628,10 @@ def _links(raw: Any) -> list[IssueLink]:
         relation = relation or _str(link_type.get("name")) or "linked to"
         links.append(IssueLink(**asdict(ref), relation=relation))
     return links
+
+
+def _int(value: Any) -> int:
+    return value if isinstance(value, int) else 0
 
 
 def _str(value: Any) -> str | None:

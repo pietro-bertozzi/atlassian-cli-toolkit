@@ -125,7 +125,9 @@ src/atlassian_toolkit/
 │   ├── output.py       # json / table / markdown renderers; stdout vs stderr
 │   └── errors.py       # exception hierarchy + exit codes
 └── jira/
-    ├── commands.py       # Typer sub-app `atl jira ...` (read commands); registers the writes
+    ├── commands.py       # Typer sub-app `atl jira ...` (read commands); registers the others
+    ├── board_commands.py # `atl jira board|sprint|backlog` (Jira Software, read-only)
+    ├── listing.py        # options and rendering shared by the issue list commands
     ├── write_commands.py # `atl jira issue comment|transition|assign` + the write safety model
     ├── connect.py        # selected profile -> token -> client (used by commands and auth)
     ├── service.py        # application logic (e.g. "my open issues", choosing a transition)

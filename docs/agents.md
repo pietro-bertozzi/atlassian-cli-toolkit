@@ -60,6 +60,8 @@ installs it.
 | My issues in the current sprint | `atl -f json jira search "sprint in openSprints() AND assignee = currentUser()"` |
 | Find issues | `atl -f json jira search "project = DEMO AND statusCategory != Done ORDER BY updated DESC"` |
 | Only the newest comments | `atl -f json jira issue get DEMO-123 --comments --newest-first -n 5` |
+| Boards, then sprints and backlog | `atl -f json jira board list`, `... sprint list --board 7 --state active`, `... backlog --board 7` |
+| Why is an issue not in the backlog | `atl -f json jira board show 7` (filter JQL, columns), then see [jira.md](jira.md) |
 | Which projects exist | `atl -f json jira projects` |
 | Story points (or any custom field) | 1) `atl -f json jira fields -s "story point"` → id; 2) `atl -f json jira mine --field <id>` |
 | Check the connection | `atl -f json auth status --check` |

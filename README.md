@@ -57,6 +57,8 @@ atl jira search --help  # arguments and options of one command
 - `atl jira search` (JQL), `atl jira mine` — available
 - `atl jira issue get [--comments]` (all of an issue in one call: fields, subtasks, links,
   possible status changes, description, comments) — available
+- `atl jira board list | show`, `atl jira sprint list`, `atl jira backlog` (read-only; scoped
+  tokens need extra [Jira Software scopes](docs/jira.md#boards-sprints-and-backlog-available)) — available
 - `atl jira projects`, `atl jira fields` (find custom field ids) — available
 - `--field <id or name>` on issue/search commands (custom fields such as story points), with
   names configured per profile (`atl jira fields --suggest`) — available

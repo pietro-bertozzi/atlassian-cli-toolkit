@@ -296,7 +296,7 @@ Lists issues matching a query. `mine` is a shortcut for your open work.
   more issues match, a note is printed on stderr; stdout stays valid JSON.
 - **JSON output**: a list of objects with the stable keys `key`, `summary`, `status`,
   `status_category`, `status_category_key`, `issue_type`, `priority`, `assignee`, `updated`,
-  `url`, `sprints`, `extra_fields`. The table and Markdown formats show `key`, `status`, `priority`,
+  `parent_key`, `url`, `sprints`, `extra_fields`. The table and Markdown formats show `key`, `status`, `priority`,
   `issue_type`, `summary`, plus one column per `--field`. No description (use `issue get`).
 
 ```bash
@@ -306,6 +306,52 @@ atl -f json jira search "project = DEMO AND updated >= -7d ORDER BY updated DESC
 
 **Limitations**: search results may lag a few seconds behind recent edits (Jira's search
 index); the `reconcileIssues` option for read-after-write consistency is not exposed.
+
+### Boards, sprints and backlog *(available)*
+
+```bash
+atl jira board list [-n 200]
+atl jira board show <id>
+atl jira sprint list --board <id> [--state active|future|closed] [-n 200]
+atl jira backlog --board <id> [-n 50] [--field points]
+```
+
+- **Concepts**: a **board** is a view on the issues selected by a saved **filter** (a named
+  JQL query). Its **columns** group statuses; an issue whose status is in no column is not on
+  the board. A **Scrum** board has **sprints** (time boxes: future, active, closed) and a
+  **backlog**: incomplete issues in no active or future sprint. A **Kanban** board has no
+  sprints and may narrow its filter with a **sub-query**.
+- **Jira web UI**: the *Boards* of a project; filter, columns and sub-query are in the board
+  settings.
+- **Scopes** (scoped tokens). `read:jira-work` is **not** enough; all of these only read:
+
+  | Command | Scopes |
+  | ------- | ------ |
+  | `board list` | `read:board-scope:jira-software`, `read:project:jira` |
+  | `board show` | `read:board-scope.admin:jira-software` (read access despite its name), `read:project:jira`, plus `read:jira-work` (filter, status names) |
+  | `sprint list` | `read:sprint:jira-software` |
+  | `backlog` | `read:board-scope:jira-software`, `read:issue-details:jira` |
+
+- **Endpoints** ([Jira Software REST API](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/)):
+  `GET /rest/agile/1.0/board`, `.../board/{id}/configuration`, `.../board/{id}/sprint`
+  (`startAt` pages); `GET /rest/software/1.0/board/{id}/backlog` (`nextPageToken`; the
+  `agile/1.0` backlog endpoint is deprecated). `board show` also uses
+  `GET /rest/api/3/filter/{id}` and `GET /rest/api/3/status`.
+- **JSON output**:
+  - `board list`: `{id, name, type, project_key}`.
+  - `board show`: `{id, name, type, filter_id, filter_name, filter_jql, sub_query, columns}`;
+    each column `{name, statuses: [{id, name}], min, max}`.
+  - `sprint list`: `{id, name, state, start, end, goal}`.
+  - `backlog`: the same objects as `search`, in rank order.
+- **An issue is missing from the backlog?** Compare: does `filter_jql` (and `sub_query`)
+  match it (try `search` with `<filter JQL without ORDER BY> AND key = DEMO-1`, wrapping the
+  filter in parentheses)? Is its status in a column (`board show`)? Is it done, or in an
+  active/future sprint (`--field sprint`)? Is it a sub-task (`parent_key`)? The web UI may
+  show sub-tasks differently from other issues.
+- **Limitations**: the API does not report whether a board displays sub-tasks. Whether
+  `backlog` lists sub-tasks exactly as the web UI does has not been verified on a real site.
+  A filter that is neither yours nor shared with you gives `filter_jql: null` and a warning.
+  `sprint list` on a board without sprints fails with Jira's message (exit 6).
 
 ### `atl jira projects` *(available)*
 
@@ -498,7 +544,7 @@ atl jira issue assign DEMO-123 --unassign --dry-run
 
 ### Not planned for now
 
-Creating or editing issues, sprints/boards, issue history, attachments.
+Creating or editing issues, changing boards or sprints, issue history, attachments.
 
 ## 5. HTTP behaviour *(available)*
 

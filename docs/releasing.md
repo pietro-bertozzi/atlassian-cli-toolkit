@@ -39,7 +39,7 @@ Releases are not published to PyPI.
 ## Installing a release (any project, any OS)
 
 ```bash
-uv tool install git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.2.0
+uv tool install git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.3.0
 atl --version
 ```
 
@@ -47,7 +47,7 @@ atl --version
 every project and does not touch project dependencies. To move to another release:
 
 ```bash
-uv tool install --force git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.2.0
+uv tool install --force git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.3.0
 ```
 
 Your login (config file and keyring entry) is per machine and survives upgrades.

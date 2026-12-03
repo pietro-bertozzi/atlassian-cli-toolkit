@@ -39,7 +39,7 @@ Releases are not published to PyPI.
 ## Installing a release (any project, any OS)
 
 ```bash
-uv tool install git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.1.0
+uv tool install git+https://github.com/pietro-bertozzi/atlassian-cli-toolkit@v0.2.0
 atl --version
 ```
 

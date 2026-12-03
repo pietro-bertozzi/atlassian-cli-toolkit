@@ -31,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The `atl-jira` skill documents the JSON output and the new commands, pre-approves the new
+  read commands, and tells agents not to offer writes unless `can_write` is `true`. Re-run
+  `atl setup claude-skill --force` after upgrading.
 - **Breaking:** `atl jira me` is replaced by `atl auth status --check` (adds `check`,
   `account_id`, `display_name` to the status record).
 - **Breaking:** `atl jira issue context KEY` and `atl jira issue comments KEY` are replaced by

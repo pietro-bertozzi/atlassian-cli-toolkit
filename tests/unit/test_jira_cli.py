@@ -53,7 +53,8 @@ def test_issue_get_json_output(logged_in: MemoryKeyring, mock_jira) -> None:  # 
         "key", "id", "url", "summary", "issue_type", "status", "status_category",
         "status_category_key", "priority",
         "project_key", "parent_key", "assignee", "reporter", "labels", "resolution", "created",
-        "updated", "due_date", "subtasks", "links", "transitions", "description", "extra_fields",
+        "updated", "due_date", "subtasks", "links", "transitions", "description", "sprints",
+        "extra_fields",
     ]  # fmt: skip
     assert data["url"] == "https://example.atlassian.net/browse/DEMO-123"
     assert data["description"] == "## Goal\n\nMake | it work"
@@ -140,7 +141,7 @@ def test_search_follows_next_page_token(logged_in: MemoryKeyring, paged_jira) ->
     assert list(data[0]) == [
         "key", "summary", "status", "status_category", "status_category_key", "issue_type",
         "priority", "assignee",
-        "updated", "url", "extra_fields",
+        "updated", "url", "sprints", "extra_fields",
     ]  # fmt: skip
     assert data[0]["url"] == "https://example.atlassian.net/browse/DEMO-1"
     assert data[0]["status_category_key"] == "new"

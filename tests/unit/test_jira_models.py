@@ -159,6 +159,7 @@ def test_issue_from_api_maps_fields() -> None:
         ],
         "transitions": [],
         "description": "Steps:\n\n- Open",
+        "sprints": None,
         "extra_fields": {},
     }
 

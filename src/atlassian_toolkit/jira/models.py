@@ -109,6 +109,52 @@ class Comment:
 
 
 @dataclass(frozen=True)
+class Sprint:
+    """A sprint as stored in an issue's sprint field.
+
+    ``state`` is ``future``, ``active`` or ``closed``; ``start``/``end`` are None until set.
+    """
+
+    id: int
+    name: str
+    state: str
+    start: str | None
+    end: str | None
+
+    @classmethod
+    def from_field(cls, data: Mapping[str, Any]) -> Sprint | None:
+        """Build from one item of the sprint field; None when it is not sprint-shaped."""
+        sprint_id = data.get("id")
+        name, state = _str(data.get("name")), _str(data.get("state"))
+        if not isinstance(sprint_id, int) or not name or state not in _SPRINT_STATES:
+            return None
+        return cls(sprint_id, name, state, _str(data.get("startDate")), _str(data.get("endDate")))
+
+
+_SPRINT_STATES = ("future", "active", "closed")
+
+
+def extract_sprints(
+    fields: Mapping[str, Any], requested: Sequence[str] | Mapping[str, str]
+) -> list[Sprint] | None:
+    """The sprints found in the requested fields.
+
+    The sprint field is recognised by the shape of its value (its id differs per site), or by
+    the configured name ``sprint``. None means no sprint field was recognised among those
+    requested; an empty list means the ``sprint`` field is empty.
+    """
+    found: list[Sprint] | None = None
+    for label, field_id in _labelled(requested).items():
+        raw = fields.get(field_id)
+        parsed = [Sprint.from_field(item) for item in _mappings(raw)]
+        sprints = [sprint for sprint in parsed if sprint is not None]
+        is_sprint_value = isinstance(raw, list) and bool(raw) and len(sprints) == len(raw)
+        if is_sprint_value or label == "sprint":
+            found = [*(found or []), *sprints]
+    return found
+
+
+@dataclass(frozen=True)
 class Issue:
     """One Jira issue (``GET /rest/api/3/issue/{issueIdOrKey}``), with core fields only.
 
@@ -142,6 +188,7 @@ class Issue:
     links: list[IssueLink]
     transitions: list[Transition]
     description: str | None
+    sprints: list[Sprint] | None
     extra_fields: dict[str, Any]
 
     @classmethod
@@ -183,6 +230,7 @@ class Issue:
             links=_links(fields.get("issuelinks")),
             transitions=[Transition.from_api(t) for t in _mappings(data.get("transitions"))],
             description=adf_to_markdown(fields.get("description")) or None,
+            sprints=extract_sprints(fields, extra_field_ids),
             extra_fields=extract_fields(fields, extra_field_ids),
         )
 
@@ -205,6 +253,7 @@ class IssueSummary:
     assignee: str | None
     updated: str | None
     url: str
+    sprints: list[Sprint] | None
     extra_fields: dict[str, Any]
 
     @classmethod
@@ -228,6 +277,7 @@ class IssueSummary:
             assignee=_nested(fields, "assignee", "displayName"),
             updated=_str(fields.get("updated")),
             url=f"https://{site}/browse/{quote(key, safe='')}",
+            sprints=extract_sprints(fields, extra_field_ids),
             extra_fields=extract_fields(fields, extra_field_ids),
         )
 

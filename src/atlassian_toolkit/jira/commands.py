@@ -78,6 +78,9 @@ def _resolve_fields(names: Sequence[str], profile: JiraProfile) -> dict[str, str
 def _flatten_extra(record: Mapping[str, Any]) -> dict[str, Any]:
     """For table/Markdown: show each requested field as its own key (JSON keeps them nested)."""
     flat = dict(record)
+    sprints = flat.pop("sprints")
+    if sprints is not None:
+        flat["sprints"] = ", ".join(f"{s['name']} ({s['state']})" for s in sprints)
     for field_id, value in flat.pop("extra_fields").items():
         flat.setdefault(field_id, value)
     return flat

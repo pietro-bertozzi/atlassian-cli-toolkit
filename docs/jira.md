@@ -205,7 +205,7 @@ ticket from the terminal or to hand a ticket to a coding agent as clean text.
   `status_category`, `status_category_key`, `priority`, `project_key`, `parent_key`, `assignee`, `reporter`
   (display names), `labels` (list), `resolution`, `created`, `updated` (ISO 8601 as returned
   by Jira), `due_date` (`YYYY-MM-DD`), `subtasks`, `links`, `description` (Markdown),
-  `extra_fields` (object, `{}` unless `--field` is used). Optional values are `null` when
+  `sprints` (see "Extra fields"), `extra_fields` (object, `{}` unless `--field` is used). Optional values are `null` when
   unset; `subtasks`, `links` and `transitions` are empty lists when there are none.
   - `subtasks`: list of `{key, summary, status, status_category_key, issue_type}`.
   - `links`: the same keys plus `relation`, Jira's wording for the link seen from this issue,
@@ -296,7 +296,7 @@ Lists issues matching a query. `mine` is a shortcut for your open work.
   more issues match, a note is printed on stderr; stdout stays valid JSON.
 - **JSON output**: a list of objects with the stable keys `key`, `summary`, `status`,
   `status_category`, `status_category_key`, `issue_type`, `priority`, `assignee`, `updated`,
-  `url`, `extra_fields`. The table and Markdown formats show `key`, `status`, `priority`,
+  `url`, `sprints`, `extra_fields`. The table and Markdown formats show `key`, `status`, `priority`,
   `issue_type`, `summary`, plus one column per `--field`. No description (use `issue get`).
 
 ```bash
@@ -401,11 +401,17 @@ atl -f json jira issue get DEMO-123 --comments --field customfield_10016,customf
 
 - **JSON**: values go in `extra_fields`, keyed by id: `{"customfield_10016": 5.0}`.
 - **Table / Markdown**: each requested field is shown as its own key or column.
+- **Sprints**: when a requested field is the sprint field, the top-level `sprints` key lists
+  `{id, name, state, start, end}` (`state`: `future`, `active`, `closed`; dates `null` until
+  set). It is `null` when no sprint field was recognised, and `[]` when the field named
+  `sprint` is empty. Asked for by raw id, an empty sprint field cannot be recognised and gives
+  `null`. `extra_fields` still holds the sprint names, as before. `issue get` shows
+  `sprints` as `name (state)` in table/Markdown; list commands keep the field's own column.
 - **Values are simplified**: numbers, strings and dates are kept; rich text (ADF) becomes
   Markdown; an object becomes its label (an option's value, a user's display name, or a
   `name`/`key`, e.g. a sprint becomes its name; cascading options become `parent / child`);
   lists are simplified item by item; other objects are kept without link/avatar noise. The
-  rest of the raw object (e.g. a sprint's state and dates) is not shown.
+  rest of the raw object is not shown (for sprints see `sprints` below).
 - Field ids must look like `customfield_10016` or `fixVersions`; anything else is a usage
   error (exit 2).
 

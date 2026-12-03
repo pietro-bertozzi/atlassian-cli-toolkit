@@ -82,3 +82,42 @@ def test_suggest_prints_a_valid_config_block(logged_in: MemoryKeyring, mock_jira
         "customfield_10016",
         "customfield_10050",
     ]
+
+
+SPRINTS = [
+    {"id": 1, "name": "S1", "state": "closed", "startDate": "2026-01-01T00:00:00.000Z",
+     "endDate": "2026-01-14T00:00:00.000Z", "boardId": 7},
+    {"id": 2, "name": "S2", "state": "active"},
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("requested", ["customfield_10020", "sprint"])
+def test_sprint_field_is_resolved(logged_in: MemoryKeyring, mock_jira, requested: str) -> None:  # type: ignore[no-untyped-def]
+    add_fields('sprint = "customfield_10020"\n')
+    mock_jira(httpx.Response(200, json={"key": "DEMO-1", "fields": {"customfield_10020": SPRINTS}}))
+    args = ["jira", "issue", "get", "DEMO-1", "--field", requested]
+    result = runner.invoke(app, ["-f", "json", *args])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["extra_fields"] == {requested: ["S1", "S2"]}  # unchanged
+    assert data["sprints"] == [
+        {"id": 1, "name": "S1", "state": "closed", "start": "2026-01-01T00:00:00.000Z",
+         "end": "2026-01-14T00:00:00.000Z"},
+        {"id": 2, "name": "S2", "state": "active", "start": None, "end": None},
+    ]  # fmt: skip
+    markdown = runner.invoke(app, ["-f", "markdown", *args])
+    assert "- **sprints**: S1 (closed), S2 (active)" in markdown.stdout
+
+
+@pytest.mark.parametrize(("requested", "expected"), [("sprint", []), ("customfield_10020", None)])
+def test_empty_sprint_field(
+    logged_in: MemoryKeyring,
+    mock_jira,  # type: ignore[no-untyped-def]
+    requested: str,
+    expected: list[object] | None,
+) -> None:
+    add_fields('sprint = "customfield_10020"\n')
+    mock_jira(httpx.Response(200, json={"issues": [{"key": "DEMO-1", "fields": {}}]}))
+    result = runner.invoke(app, ["-f", "json", "jira", "mine", "--field", requested])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)[0]["sprints"] == expected

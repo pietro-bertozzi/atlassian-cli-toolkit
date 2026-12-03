@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `sprints` in `issue get`, `search` and `mine` JSON: `{id, name, state, start, end}` when the
+  sprint field is requested.
 - Names for field ids per profile (`[profiles.<name>.jira.fields]`), usable with `--field`;
   `atl jira fields --suggest` prints the block for story points and sprint.
 - Write commands, with a preview, `--dry-run`, and a y/N prompt on a terminal or `--yes`

@@ -292,7 +292,12 @@ Lists issues matching a query. `mine` is a shortcut for your open work.
   issues per request). The old `/rest/api/3/search` endpoint is not used.
 - `mine` runs `assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC`.
 - **Permissions**: only issues you can browse are returned. **Scope**: `read:jira-work`.
-- **Options**: `--limit/-n` (default 50, max 1000), `--field` (see "Extra fields"). When
+- **Compact list**: `atl -f table jira mine` (or `-f markdown`, which is shorter), and
+  `--columns key,status,priority,summary` to choose the columns. Also on `backlog`.
+- **Options**: `--limit/-n` (default 50, max 1000), `--field` (see "Extra fields"),
+  `--columns` (any key of the JSON objects below except `extra_fields`, a `--field` value or a
+  configured field name; unknown names are a usage error). With `-f json`, `--columns` limits
+  the keys too; field values stay under `extra_fields`. When
   more issues match, a note is printed on stderr; stdout stays valid JSON.
 - **JSON output**: a list of objects with the stable keys `key`, `summary`, `status`,
   `status_category`, `status_category_key`, `issue_type`, `priority`, `assignee`, `updated`,

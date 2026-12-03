@@ -10,12 +10,14 @@ from atlassian_toolkit.core.context import GlobalOptions
 from atlassian_toolkit.core.output import OutputFormat, echo_err, emit, resolve_format
 from atlassian_toolkit.jira import service
 from atlassian_toolkit.jira.listing import (
+    ColumnsOption,
     FieldOption,
     LimitOption,
     client_for,
     emit_issues,
     field_names,
     resolve_fields,
+    select_columns,
 )
 
 board_app = typer.Typer(help="Jira Software boards.", no_args_is_help=True)
@@ -103,15 +105,20 @@ def sprint_list(
 
 
 def backlog(
-    ctx: typer.Context, board: BoardOption, limit: LimitOption = 50, field: FieldOption = None
+    ctx: typer.Context,
+    board: BoardOption,
+    limit: LimitOption = 50,
+    field: FieldOption = None,
+    columns: ColumnsOption = None,
 ) -> None:
     """List the issues in a board's backlog, in rank order."""
     options: GlobalOptions = ctx.obj
     extra = field_names(field)
     client, profile = client_for(options)
     with client:
+        selected, extra = select_columns(columns, extra, profile)
         fields = resolve_fields(extra, profile)
         issues, more = service.get_backlog(client, board, profile.site, limit, fields)
-    emit_issues(options, issues, extra)
+    emit_issues(options, issues, extra, selected)
     if more:
         echo_err(f"Showing the first {limit} issues; more exist. Use --limit to see more.")

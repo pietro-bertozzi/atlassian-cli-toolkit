@@ -54,6 +54,10 @@ _ALIAS_PATTERN = re.compile(r"[a-z][a-z0-9_-]*")
 RESERVED_FIELD_NAMES = frozenset(
     [
         "assignee",
+        "id",
+        "key",
+        "url",
+        "sprints",
         "comment",
         "components",
         "created",

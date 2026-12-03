@@ -54,7 +54,7 @@ atl jira search --help  # arguments and options of one command
 ## Available / planned
 
 - `atl auth login | status [--check] | logout` — available
-- `atl jira search` (JQL), `atl jira mine` — available
+- `atl jira search` (JQL), `atl jira mine`, with `--columns` for compact lists — available
 - `atl jira issue get [--comments]` (all of an issue in one call: fields, subtasks, links,
   possible status changes, description, comments) — available
 - `atl jira board list | show`, `atl jira sprint list`, `atl jira backlog` (read-only; scoped

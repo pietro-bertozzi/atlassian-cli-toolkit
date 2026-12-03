@@ -19,6 +19,7 @@ from atlassian_toolkit.core.output import (
 from atlassian_toolkit.jira import board_commands, service, write_commands
 from atlassian_toolkit.jira.connect import open_client, selected_profile
 from atlassian_toolkit.jira.listing import (
+    ColumnsOption,
     FieldOption,
     LimitOption,
     client_for,
@@ -26,6 +27,7 @@ from atlassian_toolkit.jira.listing import (
     field_names,
     flatten_extra,
     resolve_fields,
+    select_columns,
 )
 from atlassian_toolkit.jira.models import Issue
 
@@ -43,23 +45,36 @@ def search(
     jql: Annotated[str, typer.Argument(help='JQL query, e.g. "project = DEMO AND status = Open".')],
     limit: LimitOption = 50,
     field: FieldOption = None,
+    columns: ColumnsOption = None,
 ) -> None:
     """Search issues with JQL (Jira Query Language)."""
-    _run_search(ctx.obj, jql, limit, field_names(field))
+    _run_search(ctx.obj, jql, limit, field_names(field), columns)
 
 
 @app.command()
-def mine(ctx: typer.Context, limit: LimitOption = 50, field: FieldOption = None) -> None:
+def mine(
+    ctx: typer.Context,
+    limit: LimitOption = 50,
+    field: FieldOption = None,
+    columns: ColumnsOption = None,
+) -> None:
     """List your open issues (assigned to you, not done), most recently updated first."""
-    _run_search(ctx.obj, service.MY_OPEN_ISSUES_JQL, limit, field_names(field))
+    _run_search(ctx.obj, service.MY_OPEN_ISSUES_JQL, limit, field_names(field), columns)
 
 
-def _run_search(options: GlobalOptions, jql: str, limit: int, extra: tuple[str, ...]) -> None:
+def _run_search(
+    options: GlobalOptions,
+    jql: str,
+    limit: int,
+    extra: tuple[str, ...],
+    columns: list[str] | None,
+) -> None:
     client, profile = client_for(options)
     with client:
+        selected, extra = select_columns(columns, extra, profile)
         fields = resolve_fields(extra, profile)
         issues, more = service.search_issues(client, jql, profile.site, limit, fields)
-    emit_issues(options, issues, extra)
+    emit_issues(options, issues, extra, selected)
     if more:
         echo_err(f"Showing the first {limit} issues; more match. Use --limit to see more.")
 

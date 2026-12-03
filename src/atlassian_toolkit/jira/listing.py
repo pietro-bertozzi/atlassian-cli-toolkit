@@ -1,5 +1,6 @@
 """What the list commands share (``search``, ``mine``, ``backlog``): options and rendering."""
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any
 
@@ -73,14 +74,58 @@ def flatten_extra(record: Mapping[str, Any]) -> dict[str, Any]:
     return flat
 
 
+ColumnsOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--columns",
+        help="Only these keys, in this order, e.g. key,status,priority,summary. Configured "
+        "field names work too. With -f json it also limits the keys.",
+    ),
+]
+_ISSUE_KEYS = tuple(f.name for f in dataclasses.fields(IssueSummary) if f.name != "extra_fields")
+
+
+def select_columns(
+    values: Sequence[str] | None, extra: tuple[str, ...], profile: JiraProfile
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Validate ``--columns``; return ``(columns, field labels to request)``.
+
+    A column naming a configured field (or ``sprints``) requests that field too.
+    """
+    columns = tuple(dict.fromkeys(p.strip() for v in values or () for p in v.split(",")))
+    wanted = list(extra)
+    for column in columns:
+        if column == "sprints" and "sprint" in profile.fields:
+            wanted.append("sprint")
+        elif column in profile.fields:
+            wanted.append(column)
+        elif column not in _ISSUE_KEYS and column not in extra:
+            known = ", ".join((*_ISSUE_KEYS, *profile.fields, *extra))
+            raise typer.BadParameter(
+                f"unknown column {column!r}. Available: {known}.", param_hint="--columns"
+            )
+    return columns, tuple(dict.fromkeys(wanted))
+
+
+def _only(record: Mapping[str, Any], columns: Sequence[str]) -> dict[str, Any]:
+    """The record reduced to ``columns``; field values stay under ``extra_fields``."""
+    extra = record["extra_fields"]
+    selected = {c: record[c] for c in columns if c in _ISSUE_KEYS}
+    values = {c: extra[c] for c in columns if c in extra}
+    return {**selected, "extra_fields": values} if values else selected
+
+
 def emit_issues(
-    options: GlobalOptions, issues: Sequence[IssueSummary], extra: Sequence[str]
+    options: GlobalOptions,
+    issues: Sequence[IssueSummary],
+    extra: Sequence[str],
+    columns: Sequence[str] = (),
 ) -> None:
     """Render a list of issues; ``extra`` are the requested field labels."""
     fmt = resolve_format(options.format)
     records = [issue.to_record() for issue in issues]
     if fmt is OutputFormat.JSON:
-        emit(records, fmt)
+        emit([_only(r, columns) for r in records] if columns else records, fmt)
     else:
-        columns = (*SEARCH_COLUMNS, *(f for f in extra if f not in SEARCH_COLUMNS))
+        columns = columns or (*SEARCH_COLUMNS, *(f for f in extra if f not in SEARCH_COLUMNS))
         emit([flatten_extra(r) for r in records], fmt, columns=columns)

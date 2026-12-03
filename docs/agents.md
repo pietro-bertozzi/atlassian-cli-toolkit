@@ -77,7 +77,8 @@ Notes:
 - JQL must contain at least one restriction (`project = X`, `assignee = currentUser()`...);
   a bare `ORDER BY` fails with exit `6`.
 - Lists stop at `--limit`; when more results exist a note is printed on stderr.
-- Custom field ids differ per site: look them up with `atl jira fields` instead of guessing.
+- Custom field ids differ per site: use configured names (`--field points,sprint`; set them up
+  with `atl jira fields --suggest`) or look ids up with `atl jira fields` instead of guessing.
 
 ## 4. Output contract
 

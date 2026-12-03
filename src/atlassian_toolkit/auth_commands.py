@@ -83,7 +83,11 @@ def login(
         echo_err(f"Found the Cloud ID of {normalize_site(site)}: {cloud_id}")
 
     name = options.profile or os.environ.get(PROFILE_ENV_VAR) or DEFAULT_PROFILE_NAME
+    previous = load_config().jira.get(name)
+    # Field ids belong to a site: keep the names only when logging in to the same one.
+    keep_fields = previous is not None and previous.site == normalize_site(site)
     profile = JiraProfile(
+        fields=previous.fields if previous and keep_fields else {},
         site=normalize_site(site),
         email=email.strip(),
         mode=mode,

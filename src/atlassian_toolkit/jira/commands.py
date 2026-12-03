@@ -1,5 +1,6 @@
 """``atl jira ...`` commands: parse arguments, call the service, render."""
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any
@@ -7,7 +8,7 @@ from typing import Annotated, Any
 import typer
 
 from atlassian_toolkit.core.client import JiraClient
-from atlassian_toolkit.core.config import JiraProfile
+from atlassian_toolkit.core.config import FIELD_ID_PATTERN, JiraProfile, default_config_path
 from atlassian_toolkit.core.context import GlobalOptions
 from atlassian_toolkit.core.output import (
     OutputFormat,
@@ -39,11 +40,11 @@ FieldOption = Annotated[
     list[str] | None,
     typer.Option(
         "--field",
-        help="Extra field id to include, e.g. customfield_10016 (find ids with 'atl jira fields'). "
-        "Repeat or comma-separate for several.",
+        help="Extra field to include: an id such as customfield_10016, or a name configured in "
+        "the profile ('atl jira fields --suggest'). Repeat or comma-separate for several.",
     ),
 ]
-_FIELD_ID = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+SUGGESTED_NAMES = ("points", "sprint")
 
 
 def _field_ids(values: Sequence[str] | None) -> tuple[str, ...]:
@@ -52,7 +53,7 @@ def _field_ids(values: Sequence[str] | None) -> tuple[str, ...]:
     for value in values or ():
         for part in value.split(","):
             field_id = part.strip()
-            if not _FIELD_ID.fullmatch(field_id):
+            if not FIELD_ID_PATTERN.fullmatch(field_id):
                 raise typer.BadParameter(
                     f"{field_id!r} is not a field id (e.g. customfield_10016). "
                     "Find ids with 'atl jira fields'.",
@@ -61,6 +62,17 @@ def _field_ids(values: Sequence[str] | None) -> tuple[str, ...]:
             if field_id not in ids:
                 ids.append(field_id)
     return tuple(ids)
+
+
+def _resolve_fields(names: Sequence[str], profile: JiraProfile) -> dict[str, str]:
+    """``{label: field id}``: a configured name is translated, anything else is an id."""
+    for name in names:
+        if name in SUGGESTED_NAMES and name not in profile.fields:
+            echo_err(
+                f"Warning: no field named {name!r} is configured for this profile, so it will "
+                "be empty. Run 'atl jira fields --suggest'."
+            )
+    return {name: profile.fields.get(name, name) for name in names}
 
 
 def _flatten_extra(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -91,7 +103,8 @@ def mine(ctx: typer.Context, limit: LimitOption = 50, field: FieldOption = None)
 def _run_search(options: GlobalOptions, jql: str, limit: int, extra: tuple[str, ...]) -> None:
     client, profile = _open_client(options)
     with client:
-        issues, more = service.search_issues(client, jql, profile.site, limit, extra)
+        fields = _resolve_fields(extra, profile)
+        issues, more = service.search_issues(client, jql, profile.site, limit, fields)
     fmt = resolve_format(options.format)
     records = [issue.to_record() for issue in issues]
     if fmt is OutputFormat.JSON:
@@ -136,7 +149,7 @@ def issue_get(
     more = False
     comment_records: list[dict[str, Any]] | None = None
     with client:
-        issue = service.get_issue(client, key, profile.site, extra)
+        issue = service.get_issue(client, key, profile.site, _resolve_fields(extra, profile))
         if comments:
             found, more = service.get_comments(client, issue.key or key, limit, newest_first)
             comment_records = [c.to_record() for c in found]
@@ -259,13 +272,51 @@ def fields(
         ),
     ] = None,
     custom: Annotated[bool, typer.Option("--custom", help="Only custom fields.")] = False,
+    suggest: Annotated[
+        bool,
+        typer.Option(
+            "--suggest",
+            help="Print the config block naming the story points and sprint fields.",
+        ),
+    ] = False,
 ) -> None:
     """List issue fields and their ids (e.g. find the story points custom field)."""
     options: GlobalOptions = ctx.obj
+    if suggest:
+        if search or custom:
+            raise typer.BadParameter(
+                "cannot be combined with --search or --custom", param_hint="--suggest"
+            )
+        _suggest_fields(options)
+        return
     client, _ = _open_client(options)
     with client:
         found = service.find_fields(client, search, custom)
     emit([f.to_record() for f in found], resolve_format(options.format), columns=FIELD_COLUMNS)
+
+
+def _suggest_fields(options: GlobalOptions) -> None:
+    """Print TOML to paste into the config file (JSON candidates with ``-f json``)."""
+    name, profile = selected_profile(options.profile)
+    with open_client(name, profile) as client:
+        candidates = service.suggest_field_names(client)
+    if options.format is OutputFormat.JSON:
+        emit({k: [f.to_record() for f in v] for k, v in candidates.items()}, options.format)
+        return
+    table = name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
+    lines = [f"[profiles.{table}.jira.fields]"]
+    for alias, found in candidates.items():
+        if not found:
+            lines.append(f"# {alias}: no field found; look for it with 'atl jira fields -s ...'")
+        for index, item in enumerate(found):
+            # Field names come from Jira: collapse them to one line so they stay in the comment.
+            label = " ".join(item.name.split())
+            prefix = "" if index == 0 else "# "
+            lines.append(f"{prefix}{alias} = {json.dumps(item.id)}  # {label}")
+        if len(found) > 1:
+            echo_err(f"Several candidates for {alias!r}: check which one your project uses.")
+    typer.echo("\n".join(lines))
+    echo_err(f"Add this to {default_config_path()}")
 
 
 # Write commands live in write_commands.py (with their safety model); they are registered here

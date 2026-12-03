@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from atlassian_toolkit.core.client import JiraClient
 from atlassian_toolkit.core.errors import UsageError
@@ -53,29 +53,38 @@ def get_current_user(client: JiraClient) -> CurrentUser:
 
 
 def get_issue(
-    client: JiraClient, issue_id_or_key: str, site: str, extra_fields: Sequence[str] = ()
+    client: JiraClient,
+    issue_id_or_key: str,
+    site: str,
+    extra_fields: Mapping[str, str] | None = None,
 ) -> Issue:
     """Return one issue by key (e.g. ``DEMO-123``) or numeric id.
 
-    ``extra_fields`` are additional field ids (e.g. ``customfield_10016``) to include.
+    ``extra_fields`` maps output labels to additional field ids to include.
     """
-    fields = _with_extra(ISSUE_FIELDS, extra_fields)
+    extra_fields = extra_fields or {}
+    fields = _with_extra(ISSUE_FIELDS, extra_fields.values())
     raw = api.get_issue(client, issue_id_or_key, fields, expand="transitions")
     return Issue.from_api(raw, site, extra_fields)
 
 
 def search_issues(
-    client: JiraClient, jql: str, site: str, limit: int, extra_fields: Sequence[str] = ()
+    client: JiraClient,
+    jql: str,
+    site: str,
+    limit: int,
+    extra_fields: Mapping[str, str] | None = None,
 ) -> tuple[list[IssueSummary], bool]:
     """Run a JQL search; return up to ``limit`` issues and whether more were available."""
-    fields = _with_extra(SEARCH_FIELDS, extra_fields)
+    extra_fields = extra_fields or {}
+    fields = _with_extra(SEARCH_FIELDS, extra_fields.values())
     raw, more = api.search_issues(client, jql, fields, limit)
     return [IssueSummary.from_api(item, site, extra_fields) for item in raw], more
 
 
-def _with_extra(base: Sequence[str], extra: Sequence[str]) -> tuple[str, ...]:
-    """``base`` plus the extra field ids not already in it (order kept)."""
-    return (*base, *(field_id for field_id in extra if field_id not in base))
+def _with_extra(base: Sequence[str], extra: Iterable[str]) -> tuple[str, ...]:
+    """``base`` plus the extra field ids not already in it (order kept, no duplicates)."""
+    return tuple(dict.fromkeys((*base, *extra)))
 
 
 def get_comments(
@@ -102,6 +111,23 @@ def find_fields(client: JiraClient, search: str | None, custom_only: bool) -> li
     if search:
         fields = [f for f in fields if f.matches(search)]
     return sorted(fields, key=lambda f: (f.name.casefold(), f.id))
+
+
+SPRINT_FIELD_TYPE = "com.pyxis.greenhopper.jira:gh-sprint"
+POINTS_FIELD_NAMES = ("story points", "story point estimate")
+
+
+def suggest_field_names(client: JiraClient) -> dict[str, list[Field]]:
+    """Candidate fields for the usual configured names (``points``, ``sprint``)."""
+    fields = [Field.from_api(item) for item in api.get_fields(client)]
+    return {
+        "points": [
+            f
+            for f in fields
+            if f.custom and f.type == "number" and f.name.casefold() in POINTS_FIELD_NAMES
+        ],
+        "sprint": [f for f in fields if f.custom_type == SPRINT_FIELD_TYPE],
+    }
 
 
 # --- writes -----------------------------------------------------------------------------------

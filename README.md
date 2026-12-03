@@ -58,7 +58,8 @@ atl jira search --help  # arguments and options of one command
 - `atl jira issue get [--comments]` (all of an issue in one call: fields, subtasks, links,
   possible status changes, description, comments) — available
 - `atl jira projects`, `atl jira fields` (find custom field ids) — available
-- `--field <id>` on issue/search commands (custom fields such as story points) — available
+- `--field <id or name>` on issue/search commands (custom fields such as story points), with
+  names configured per profile (`atl jira fields --suggest`) — available
 - Writes: `atl jira issue comment`, `transition`, `assign` — available, with preview,
   `--dry-run` and confirmation (`--yes` when not interactive)
 

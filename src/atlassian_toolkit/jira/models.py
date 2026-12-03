@@ -146,7 +146,10 @@ class Issue:
 
     @classmethod
     def from_api(
-        cls, data: Mapping[str, Any], site: str, extra_field_ids: Sequence[str] = ()
+        cls,
+        data: Mapping[str, Any],
+        site: str,
+        extra_field_ids: Sequence[str] | Mapping[str, str] = (),
     ) -> Issue:
         """Build from the raw ``IssueBean``; ``site`` (e.g. example.atlassian.net) makes ``url``.
 
@@ -206,7 +209,10 @@ class IssueSummary:
 
     @classmethod
     def from_api(
-        cls, data: Mapping[str, Any], site: str, extra_field_ids: Sequence[str] = ()
+        cls,
+        data: Mapping[str, Any],
+        site: str,
+        extra_field_ids: Sequence[str] | Mapping[str, str] = (),
     ) -> IssueSummary:
         """Build from one ``IssueBean`` of a search response (see :meth:`Issue.from_api`)."""
         fields = _mapping(data.get("fields"))
@@ -370,9 +376,24 @@ _LABEL_KEYS = ("value", "displayName", "name", "key")
 _MAX_VALUE_DEPTH = 10
 
 
-def extract_fields(fields: Mapping[str, Any], ids: Sequence[str]) -> dict[str, Any]:
-    """Return ``{id: simplified value}`` for each requested field id (None when absent)."""
-    return {field_id: simplify_field_value(fields.get(field_id)) for field_id in ids}
+def extract_fields(
+    fields: Mapping[str, Any], requested: Sequence[str] | Mapping[str, str]
+) -> dict[str, Any]:
+    """Return ``{label: simplified value}`` for each requested field (None when absent).
+
+    ``requested`` is a list of field ids (label = id) or a ``{label: id}`` mapping, where the
+    label is what the user typed (a configured name or the id).
+    """
+    return {
+        label: simplify_field_value(fields.get(field_id))
+        for label, field_id in _labelled(requested).items()
+    }
+
+
+def _labelled(requested: Sequence[str] | Mapping[str, str]) -> Mapping[str, str]:
+    if isinstance(requested, Mapping):
+        return requested
+    return {field_id: field_id for field_id in requested}
 
 
 def simplify_field_value(value: Any, _depth: int = 0) -> Any:

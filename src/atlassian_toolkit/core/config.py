@@ -12,11 +12,15 @@ File layout (TOML), keyed per product so other products can be added later::
     email = "alice@example.com"
     mode = "classic"          # or "scoped"
     cloud_id = "..."          # required when mode = "scoped"
+
+    [profiles.work.jira.fields]   # optional: names for field ids, used by --field
+    points = "customfield_10016"
 """
 
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
@@ -44,6 +48,32 @@ class AuthMode(StrEnum):
 
 MODES = tuple(mode.value for mode in AuthMode)
 
+FIELD_ID_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+_ALIAS_PATTERN = re.compile(r"[a-z][a-z0-9_-]*")
+# A name may not hide a system field: `--field summary` must keep meaning the summary.
+RESERVED_FIELD_NAMES = frozenset(
+    [
+        "assignee",
+        "comment",
+        "components",
+        "created",
+        "description",
+        "duedate",
+        "issuelinks",
+        "issuetype",
+        "labels",
+        "parent",
+        "priority",
+        "project",
+        "reporter",
+        "resolution",
+        "status",
+        "subtasks",
+        "summary",
+        "updated",
+    ]
+)
+
 
 @dataclass(frozen=True)
 class JiraProfile:
@@ -53,6 +83,7 @@ class JiraProfile:
     email: str
     mode: str = AuthMode.CLASSIC
     cloud_id: str | None = None
+    fields: dict[str, str] = field(default_factory=dict)  # name -> field id
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -61,6 +92,24 @@ class JiraProfile:
             raise ConfigError("A Jira profile needs both 'site' and 'email'.")
         if self.mode == AuthMode.SCOPED and not self.cloud_id:
             raise ConfigError("Auth mode 'scoped' requires 'cloud_id' in the profile.")
+        _check_field_names(self.fields)
+
+
+def _check_field_names(fields: object) -> None:
+    if not isinstance(fields, dict):
+        raise ConfigError("'fields' must be a table of name = \"field id\".")
+    for name, field_id in fields.items():
+        if (
+            not _ALIAS_PATTERN.fullmatch(name)
+            or name in RESERVED_FIELD_NAMES
+            or name.startswith("customfield_")
+        ):
+            raise ConfigError(
+                f"Invalid field name {name!r}: use lowercase letters, digits, '_' or '-', "
+                "and not a system field name."
+            )
+        if not isinstance(field_id, str) or not FIELD_ID_PATTERN.fullmatch(field_id):
+            raise ConfigError(f"Field name {name!r} must map to a field id.")
 
 
 @dataclass
@@ -112,6 +161,7 @@ def _parse(raw: dict[str, Any], path: Path) -> Config:
                 email=jira.get("email", ""),
                 mode=jira.get("mode", "classic"),
                 cloud_id=jira.get("cloud_id"),
+                fields=jira.get("fields", {}),
             )
         except ConfigError as exc:
             raise ConfigError(f"Profile {name!r} in {path}: {exc}") from exc
@@ -127,9 +177,11 @@ def save_config(config: Config, path: Path | None = None) -> Path:
         data["default_profile"] = config.default_profile
     profiles: dict[str, Any] = {}
     for name, profile in config.jira.items():
-        entry = {"site": profile.site, "email": profile.email, "mode": profile.mode}
+        entry: dict[str, Any] = {"site": profile.site, "email": profile.email, "mode": profile.mode}
         if profile.cloud_id:
             entry["cloud_id"] = profile.cloud_id
+        if profile.fields:
+            entry["fields"] = profile.fields
         profiles[name] = {"jira": entry}
     if profiles:
         data["profiles"] = profiles

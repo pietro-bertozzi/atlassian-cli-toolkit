@@ -363,6 +363,26 @@ atl -f json jira fields --custom
 **Limitation**: on a site tested so far, a team-managed project's fields did not report a
 `scope`; do not rely on `scope_project_id` alone to tell which project uses a field.
 
+### Field names *(available)*
+
+Custom field ids differ per site, so you can name them in the config file (`atl auth status`
+shows its path):
+
+```toml
+[profiles.default.jira.fields]
+points = "customfield_10016"
+sprint = "customfield_10020"
+```
+
+`atl jira fields --suggest` prints this block for your site; paste it in yourself (`atl` does
+not edit it). It finds the sprint field by its type, and story points by the English names
+"Story points" / "Story point estimate"; with several candidates the others are commented out,
+so check which one your project uses. With `-f json` it prints the candidates instead.
+
+Then `--field points,sprint` works, and `extra_fields` is keyed by what you typed (`points`;
+an id stays an id). Names are lowercase letters, digits, `_`, `-` and may not be system field
+names. `auth login` keeps them when the profile stays on the same site.
+
 ### Extra fields: `--field` *(available)*
 
 `issue get`, `search` and `mine` accept `--field <id>` to include any other

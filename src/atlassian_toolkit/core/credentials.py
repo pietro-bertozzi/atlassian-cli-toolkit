@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 
 import keyring
+from keyring.backends import fail, null
 from keyring.errors import KeyringError, NoKeyringError
 
 from atlassian_toolkit.core.errors import ConfigError
@@ -17,7 +18,9 @@ JIRA_TOKEN_ENV_VAR = "ATL_JIRA_API_TOKEN"
 
 _NO_BACKEND_HINT = (
     f"No usable OS keyring is available. Set the {JIRA_TOKEN_ENV_VAR} environment variable "
-    "instead (headless/CI use)."
+    "instead (headless/CI use). On Linux/WSL without a desktop keyring you can also install a "
+    "file-based backend (it stores the token unencrypted in your home directory): "
+    "'uv tool install --force --with keyrings.alt <the same atl source you installed from>'."
 )
 
 
@@ -32,10 +35,26 @@ def get_jira_token(profile: str) -> str:
     token = os.environ.get(JIRA_TOKEN_ENV_VAR) or _read_keyring(profile)
     if token:
         return token
+    if not keyring_available():
+        raise ConfigError(
+            f"Cannot read the API token for profile {profile!r}: the OS keyring is not "
+            f"available here (the token may still be stored). {_NO_BACKEND_HINT}"
+        )
     raise ConfigError(
         f"No API token found for profile {profile!r}. "
         f"Run 'atl auth login' or set {JIRA_TOKEN_ENV_VAR}."
     )
+
+
+def keyring_available() -> bool:
+    """Return whether a usable keyring backend is installed (says nothing about its content)."""
+    return not isinstance(keyring.get_keyring(), fail.Keyring | null.Keyring)
+
+
+def require_keyring() -> None:
+    """Raise a clear error now if tokens cannot be stored (before asking for anything)."""
+    if not keyring_available():
+        raise ConfigError(_NO_BACKEND_HINT)
 
 
 def jira_token_source(profile: str) -> str | None:

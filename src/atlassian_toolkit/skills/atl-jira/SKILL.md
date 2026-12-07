@@ -16,6 +16,9 @@ allowed-tools:
   - Bash(atl -f markdown jira issue get *)
   - Bash(atl -f table jira mine*)
   - Bash(atl -f table jira search *)
+  - Bash(atl -f table jira projects*)
+  - Bash(atl -f table jira fields*)
+  - Bash(atl -f table jira issue get *)
   - Bash(atl -f json jira board list*)
   - Bash(atl -f markdown jira board list*)
   - Bash(atl -f table jira board list*)
@@ -32,6 +35,7 @@ allowed-tools:
   - Bash(atl -f json auth status*)
   - Bash(atl *--help)
 ---
+<!-- atl-version: @VERSION@ -->
 
 # Jira with `atl`
 
@@ -45,7 +49,9 @@ repository use `uv run atl ...`; elsewhere ask the user to run
 ## Rules
 
 - Always pass a format before the group: `atl -f json jira ...` (data) or
-  `atl -f markdown jira ...` (reading an issue).
+  `atl -f markdown jira ...` (reading an issue). Use exactly these forms: other shapes (a
+  `-p PROFILE` in front, no `-f`) are not pre-approved and make Claude Code ask. To use another
+  profile, the user sets `ATL_PROFILE` before starting Claude Code; do not add `-p` yourself.
 - Check the exit code: `0` ok, `2` usage (or not confirmed), `3` not configured or writes
   off, `4` auth/permission, `5` not found or not visible, `6` API error (e.g. invalid JQL).
   On `3`/`4`, stop and tell the user; never change credentials or settings yourself.
@@ -89,7 +95,8 @@ error names. `board show` cannot tell whether the board displays sub-tasks.
 ## Output shape
 
 `mine`, `search` and `backlog` return a **list**. `assignee` is a **string** (display name) or
-`null`, not an object. Custom fields are under `extra_fields`, keyed by what you typed.
+`null`, not an object. Custom fields requested with `--field` are under `extra_fields` (not at the top level), keyed
+by what you typed.
 `sprints` is filled when the sprint field is requested, else `null`. Trimmed example of
 `mine --field points,sprint`:
 

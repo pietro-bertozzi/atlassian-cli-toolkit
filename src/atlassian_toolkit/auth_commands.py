@@ -14,6 +14,7 @@ from typing import Annotated
 
 import typer
 
+from atlassian_toolkit import __version__
 from atlassian_toolkit.core.client import discover_cloud_id, token_works_on_site
 from atlassian_toolkit.core.config import (
     PROFILE_ENV_VAR,
@@ -31,12 +32,14 @@ from atlassian_toolkit.core.credentials import (
     JIRA_TOKEN_ENV_VAR,
     delete_jira_token,
     jira_token_source,
+    require_keyring,
     save_jira_token,
 )
 from atlassian_toolkit.core.errors import ConfigError
 from atlassian_toolkit.core.output import echo_err, emit, resolve_format
 from atlassian_toolkit.jira import service as jira_service
 from atlassian_toolkit.jira.connect import open_client, selected_profile
+from atlassian_toolkit.setup_commands import installed_skill_version
 
 DEFAULT_PROFILE_NAME = "default"
 # Atlassian does not document the token alphabet. Tokens seen so far use base64url characters
@@ -73,6 +76,13 @@ def login(
             help="Declare that this token only has read scopes (shown as can_write: false).",
         ),
     ] = False,
+    can_write: Annotated[
+        bool,
+        typer.Option(
+            "--can-write",
+            help="Declare that this token may write (shown as can_write: true). Not verified.",
+        ),
+    ] = False,
     token_file: Annotated[
         Path | None,
         typer.Option(
@@ -85,11 +95,14 @@ def login(
     options: GlobalOptions = ctx.obj
     if token_stdin and token_file:
         raise ConfigError("Use either --token-stdin or --token-file, not both.")
+    if read_only and can_write:
+        raise ConfigError("Use either --read-only or --can-write, not both.")
     if token_stdin and not (site and email):
         raise ConfigError("With --token-stdin, --site and --email are required (no prompting).")
 
-    site = site or typer.prompt("Jira site (e.g. example.atlassian.net)")
-    email = email or typer.prompt("Atlassian account email")
+    require_keyring()  # fail before any prompt if the token could not be stored
+    site = site or _ask("Jira site (e.g. example.atlassian.net)")
+    email = email or _ask("Atlassian account email")
     if mode is AuthMode.SCOPED and not cloud_id:
         # Scoped tokens are called through api.atlassian.com/ex/jira/<cloudId>.
         cloud_id = discover_cloud_id(normalize_site(site))
@@ -109,7 +122,7 @@ def login(
         site=normalize_site(site),
         email=email.strip(),
         mode=mode,
-        access="read" if read_only else None,
+        access="read" if read_only else "write" if can_write else None,
         cloud_id=cloud_id,
     )
     if token_file is not None:
@@ -118,7 +131,7 @@ def login(
     elif token_stdin:
         token = sys.stdin.read()
     else:
-        token = typer.prompt("API token", hide_input=True)
+        token = _ask("API token", hide_input=True)
     token = token.strip()
     if not token:
         raise ConfigError("The API token is empty. Nothing was saved.")
@@ -153,6 +166,19 @@ def login(
         )
     if token_file is not None:
         _delete_token_file(token_file)
+
+
+def _ask(question: str, hide_input: bool = False) -> str:
+    """Prompt; when there is no terminal to answer, say what to do instead of 'Aborted.'."""
+    try:
+        return str(typer.prompt(question, hide_input=hide_input))
+    except typer.Abort:
+        if sys.stdin.isatty():
+            raise
+        raise ConfigError(
+            "No interactive terminal to ask for the site, email and token. Pass --site and "
+            "--email together with --token-file (or --token-stdin), or run this in a terminal."
+        ) from None
 
 
 def _read_token_file(path: Path) -> str:
@@ -205,6 +231,12 @@ def status(
             user = jira_service.get_current_user(client)
         record.update(check="ok", account_id=user.account_id, display_name=user.display_name)
     emit(record, resolve_format(options.format))
+    skill_version = installed_skill_version()
+    if skill_version is not None and skill_version != __version__:
+        echo_err(
+            f"Note: the installed atl-jira skill is from atl {skill_version}, this is atl "
+            f"{__version__}. Update it with 'atl setup claude-skill --force'."
+        )
 
 
 @app.command()

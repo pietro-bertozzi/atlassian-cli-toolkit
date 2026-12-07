@@ -346,3 +346,41 @@ def test_read_only_is_not_recorded_for_a_classic_token_in_scoped_mode(
     assert result.exit_code == 0, result.output
     assert "--read-only was not recorded" in result.stderr
     assert load_config().jira["default"].access is None
+
+
+def test_login_fails_before_prompting_when_there_is_no_keyring(no_keyring: None) -> None:
+    result = runner.invoke(app, ["auth", "login"], input="")
+    assert result.exit_code == 3
+    assert "No usable OS keyring" in result.stderr
+    assert "Jira site" not in result.output  # nothing was asked
+
+
+def test_missing_keyring_is_not_reported_as_a_missing_token(no_keyring: None) -> None:
+    from atlassian_toolkit.core.config import Config, JiraProfile, save_config
+
+    save_config(
+        Config(
+            default_profile="default",
+            jira={"default": JiraProfile(site="example.atlassian.net", email="alice@example.com")},
+        )
+    )
+    result = runner.invoke(app, ["-f", "json", "jira", "mine"])
+    assert result.exit_code == 3
+    assert "keyring is not available" in result.stderr
+    assert "No API token found" not in result.stderr
+
+
+def test_login_without_a_terminal_explains_what_to_do(memory_keyring) -> None:  # type: ignore[no-untyped-def]
+    result = runner.invoke(app, ["auth", "login"], input="")
+    assert result.exit_code == 3
+    assert "--token-file" in result.stderr
+    assert "Aborted" not in result.stderr
+
+
+def test_login_can_write_is_recorded_and_excludes_read_only(memory_keyring) -> None:  # type: ignore[no-untyped-def]
+    ok = runner.invoke(app, [*LOGIN, "--token-stdin", "--can-write"], input=TOKEN + "\n")
+    assert ok.exit_code == 0, ok.output
+    status = json.loads(runner.invoke(app, ["-f", "json", "auth", "status"]).stdout)
+    assert status["can_write"] is True
+    both = runner.invoke(app, [*LOGIN, "--token-stdin", "--can-write", "--read-only"], input="x\n")
+    assert both.exit_code == 3

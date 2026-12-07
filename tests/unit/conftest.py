@@ -10,7 +10,7 @@ import pytest
 from helpers import LOGIN, TOKEN, MemoryKeyring, route_jira, runner
 from keyring.backends.fail import Keyring as FailKeyring
 
-from atlassian_toolkit import auth_commands
+from atlassian_toolkit import auth_commands, setup_commands
 from atlassian_toolkit.cli import app
 
 
@@ -20,6 +20,12 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     monkeypatch.delenv("ATL_JIRA_API_TOKEN", raising=False)
     monkeypatch.delenv("ATL_PROFILE", raising=False)
     monkeypatch.setenv("ATL_CONFIG_DIR", str(tmp_path / "config"))
+
+
+@pytest.fixture(autouse=True)
+def _isolated_skills_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Never look at (or write to) the real ~/.claude/skills."""
+    monkeypatch.setattr(setup_commands, "default_skills_dir", lambda: tmp_path / "skills")
 
 
 @pytest.fixture(autouse=True)

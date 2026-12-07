@@ -179,7 +179,8 @@ token's scopes, so for scoped tokens you declare it: `auth login --read-only`, o
 
 It is a hint, not a guarantee: `true` still depends on your Jira project permissions, and a
 declaration is not checked against the token (also when `ATL_JIRA_API_TOKEN` overrides it).
-Each `auth login` resets `access` unless `--read-only` is given.
+Each `auth login` resets `access` unless `--read-only` or `--can-write` is given (`--can-write` only
+records your statement; nothing checks it).
 
 - **Endpoint** (`--check`): `GET /rest/api/3/myself`
   (<https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/>).
@@ -349,7 +350,7 @@ Add any condition, e.g. `updated >= -30d ORDER BY updated DESC`.
 atl jira board list [-n 200]
 atl jira board show <id>
 atl jira sprint list --board <id> [--state active|future|closed] [-n 200]
-atl jira backlog --board <id> [-n 50] [--field points]
+atl jira backlog --board <id> [-n 200] [--field points]
 ```
 
 - **Concepts**: a **board** is a view on the issues selected by a saved **filter** (a named
@@ -385,7 +386,10 @@ atl jira backlog --board <id> [-n 50] [--field points]
   active/future sprint (`--field sprint`)? Is it a sub-task (`parent_key`)? The web UI may
   show sub-tasks differently from other issues.
 - **Limitations**: the API does not report whether a board displays sub-tasks. Whether
-  `backlog` lists sub-tasks exactly as the web UI does has not been verified on a real site.
+  `backlog` lists sub-tasks exactly as the web UI does: a test on a real site found them all, but
+  at the end of the rank order (162 issues, 59 of them sub-tasks, none in the first 50), hence
+  the default of 200. The API does not tell the total, so raise `--limit` (max 1000) if the note
+  says more exist.
   A filter that is neither yours nor shared with you gives `filter_jql: null` and a warning.
   `sprint list` on a board without sprints fails with Jira's message (exit 6).
 
@@ -601,7 +605,8 @@ Creating or editing issues, changing boards or sprints, issue history, attachmen
 | Symptom | Likely cause / fix |
 | ------- | ------------------ |
 | `No profile selected` (exit 3) | Run `atl auth login`, or pass `--profile` / set `ATL_PROFILE` |
-| `No usable OS keyring` (exit 3) | Headless machine: export `ATL_JIRA_API_TOKEN` instead |
+| `No usable OS keyring` or `keyring is not available` (exit 3) | No keyring backend (headless Linux, WSL, or a reinstall with `uv tool install --force` that dropped an extra backend): export `ATL_JIRA_API_TOKEN`, or reinstall with `--with keyrings.alt` (it keeps the token **unencrypted** in your home directory) |
+| `No interactive terminal` (exit 3) | `auth login` was run without a terminal (e.g. from an agent shell): use `--token-file` or `--token-stdin` with `--site` and `--email` |
 | Cannot paste the token into the hidden prompt | Use `--token-file` (see "Token from a file" under `atl auth login`) |
 | HTTP 401 (exit 4) | Token expired/revoked, or email does not belong to the token; create a new token and log in again |
 | HTTP 401, "scope does not match" | The scoped token lacks a scope this command needs (see "Scopes needed per command"); writes need `write:jira-work` |

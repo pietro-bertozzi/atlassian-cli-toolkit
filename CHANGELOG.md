@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `auth login --can-write` records that the token may write (`can_write: true`; not verified).
+- The installed `atl-jira` skill carries the atl version that wrote it; `auth status` notes on
+  stderr when it is from another version.
+
+### Changed
+
+- `setup claude-skill --force` always rewrites the skill (before: "Already up to date").
+- `jira backlog` lists 200 issues by default (was 50): sub-tasks rank after their stories and
+  were missing from the first 50. The "more exist" note now says sub-tasks may be among them.
+- `auth login` checks for a usable OS keyring before asking anything, and a missing keyring is
+  reported as such (with the `keyrings.alt` option) instead of as "No API token found".
+- `auth login` without a terminal says to use `--token-file` or `--token-stdin` instead of
+  "Aborted.".
+- Skill: `-f table` prefixes for `issue get`, `fields` and `projects`; use exactly the
+  documented command forms (no `-p`; use `ATL_PROFILE`); `--field` values are in
+  `extra_fields`.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

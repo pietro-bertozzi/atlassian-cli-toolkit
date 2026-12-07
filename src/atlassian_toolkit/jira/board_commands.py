@@ -107,11 +107,11 @@ def sprint_list(
 def backlog(
     ctx: typer.Context,
     board: BoardOption,
-    limit: LimitOption = 50,
+    limit: LimitOption = 200,
     field: FieldOption = None,
     columns: ColumnsOption = None,
 ) -> None:
-    """List the issues in a board's backlog, in rank order."""
+    """List the issues in a board's backlog, in rank order (sub-tasks come where they rank)."""
     options: GlobalOptions = ctx.obj
     extra = field_names(field)
     client, profile = client_for(options)
@@ -121,4 +121,7 @@ def backlog(
         issues, more = service.get_backlog(client, board, profile.site, limit, fields)
     emit_issues(options, issues, extra, selected)
     if more:
-        echo_err(f"Showing the first {limit} issues; more exist. Use --limit to see more.")
+        echo_err(
+            f"Showing the first {limit} issues; more exist, and sub-tasks may be among them "
+            "(the backlog is in rank order). Use --limit (up to 1000) to see more."
+        )
